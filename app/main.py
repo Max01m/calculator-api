@@ -27,12 +27,21 @@ app = FastAPI(
     version=os.environ.get("APP_VERSION", "0.0.0-dev"),
 )
 
-# CORS - разрешаем обращения из браузера/других сервисов 
+# CORS: список разрешённых источников задаётся переменной окружения CORS_ALLOW_ORIGINS
+
+CORS_ALLOW_ORIGINS = [
+    origin.strip()
+    for origin in os.environ.get(
+        "CORS_ALLOW_ORIGINS", "http://localhost:8000,http://127.0.0.1:8000"
+    ).split(",")
+    if origin.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=CORS_ALLOW_ORIGINS,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
 )
 
 # Версия приложения — задаётся при сборке образа (см. Dockerfile ARG/ENV APP_VERSION)

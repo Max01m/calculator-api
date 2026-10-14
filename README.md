@@ -165,12 +165,14 @@ docker compose up -d --build
 При каждом пуше в ветку `main` (через webhook) Jenkins автоматически:
 
 1. **Checkout** — забирает код из репозитория.
-2. **Test** — прогоняются юнит-тесты; если падают — пайплайн останавливается, версия не трогается.
+2. **Test** — юнит-тесты в одноразовом Docker-контейнере; если падают — пайплайн останавливается, версия не трогается.
 3. **Determine next version** — `scripts/bump_version.sh` анализирует коммиты и вычисляет новую версию.
-4. **Commit & tag version** — обновляет `VERSION`, коммитит (`chore(release): bump version to X.Y.Z [skip ci]`) и ставит git-тег `vX.Y.Z`, пушит обратно в GitHub.
-5. **Build image** — собирает локальный Docker-образ: `docker build --build-arg APP_VERSION=X.Y.Z -t calculator-api:X.Y.Z -t calculator-api:latest .`
+4. **Security: source** — параллельно Semgrep, Gitleaks, Hadolint и Trivy fs (см. раздел «Безопасность» ниже).
+5. **Build image** — собирает локальный Docker-образ: `docker build --pull --build-arg APP_VERSION=X.Y.Z -t calculator-api:X.Y.Z -t calculator-api:latest .`
+6. **Security: image** — Trivy проверяет уже собранный образ (ОС и все установленные пакеты).
+7. **Commit & tag version** — обновляет `VERSION`, коммитит (`chore(release): bump version to X.Y.Z`) и ставит git-тег `vX.Y.Z`, пушит обратно в GitHub.
 
-
+Коммит и тег версии создаются **последними и только если все проверки безопасности пройдены**.
 
 Проверить, что образ собрался и завести его, уже запустив вручную:
 ```bash
@@ -238,6 +240,46 @@ Tokens (classic) → Generate new token, с правом `repo`. В Jenkins до
 **Username with password**: username — ваш логин GitHub, password — сам токен.
 
 
+
+## Безопасность 
+
+При каждом обновлении версии пайплайн прогоняет четыре открытых инструмента. Все запускаются
+в одноразовых Docker-контейнерах с **закреплёнными версиями** (на сервер Jenkins ничего ставить не нужно).
+
+| Инструмент | Тип проверки | Что проверяет в проекте | Когда |
+|---|---|---|---|
+| **Semgrep** | SAST (анализ кода) | `app/` и `Dockerfile`: небезопасные конструкции (правила `p/python`, `p/dockerfile`) | до сборки образа |
+| **Gitleaks** | поиск секретов | вся история git: токены, пароли, ключи | до сборки образа |
+| **Hadolint** | линтер Dockerfile | best practices сборки образа | до сборки образа |
+| **Trivy fs** | зависимости + секреты + мисконфиги | `requirements.txt` (CVE), `Dockerfile`, файлы проекта | до сборки образа |
+| **Trivy image** | уязвимости образа | ОС (Debian) и все установленные Python-пакеты, включая транзитивные | после сборки образа |
+
+### Политика (security gate)
+
+- Находки уровня **HIGH/CRITICAL** (Trivy, только с доступным исправлением), **WARNING/ERROR** (Semgrep),
+  любой найденный секрет (Gitleaks) и предупреждения уровня warning и выше (Hadolint) **останавливают релиз**:
+  версия не коммитится и не тегируется.
+- Режим «только отчёты» включается в `Jenkinsfile`: `SECURITY_GATE = 'false'` — сборка получает статус UNSTABLE, но релиз продолжается.
+- Сбой самого инструмента (нет сети, не скачалась база) отличается от находки и всегда останавливает пайплайн.
+
+### Отчёты
+
+Отчёты сохраняются как артефакты сборки: страница сборки в Jenkins → **Build Artifacts** → `reports/`
+(`semgrep.json`, `gitleaks.json`, `hadolint.json`, `trivy-fs.json`, `trivy-image.json`).
+Человекочитаемый вывод находок — в **Console Output** соответствующей стадии.
+
+### Принятые риски и исключения
+
+- Trivy: добавьте ID в `.trivyignore` с причиной и сроком пересмотра.
+- Hadolint: комментарий `# hadolint ignore=DL3008` над строкой Dockerfile.
+- Semgrep: комментарий `# nosemgrep: <rule-id>` в строке кода.
+
+
+### Первый запуск
+
+Первая сборка с security-стадиями дольше обычной: скачиваются образы сканеров и база уязвимостей Trivy
+(она кэшируется в Docker-томе `trivy-cache`, дальше сборки быстрее). Если нужно посмотреть находки, не блокируя релиз,
+временно поставьте `SECURITY_GATE = 'false'`.
 
 ## Требования к производительности
 

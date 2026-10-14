@@ -5,10 +5,6 @@ FROM python:3.12-slim AS builder
 
 WORKDIR /build
 
-# Устанавливаем системные зависимости, нужные только для сборки колёс
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        gcc \
-    && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir --user -r requirements.txt
@@ -47,7 +43,7 @@ EXPOSE 8000
 
 # Проверка работоспособности контейнера
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')" || exit 1
+    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)"]
 
 # Несколько воркеров uvicorn для повышения производительности под нагрузкой
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "4"]
