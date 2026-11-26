@@ -66,7 +66,7 @@ pipeline {
         //           'false' - только отчёты, сборка помечается UNSTABLE, но релиз продолжается
         SECURITY_GATE = 'true'
 
-        TRIVY_SEVERITY        = 'HIGH,CRITICAL'
+        TRIVY_SEVERITY        = 'MEDIUM,HIGH,CRITICAL'
         TRIVY_IGNORE_UNFIXED  = '--ignore-unfixed'
 
         TRIVY_IMAGE    = 'aquasec/trivy:0.75.0'
